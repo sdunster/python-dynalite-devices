@@ -92,4 +92,5 @@ KEEPALIVE_IDLE = 30  # seconds of silence before TCP keepalive probes start
 KEEPALIVE_INTERVAL = 10  # seconds between keepalive probes
 KEEPALIVE_COUNT = 3  # unanswered probes before the connection is dropped
 UNACKED_TIMEOUT = 60  # seconds sent data may go unacknowledged before that
+QUEUED_PACKET_TIMEOUT = 10  # seconds a queued packet may wait out a disconnect
 MESSAGE_DELAY = 0.2  # seconds between sending
