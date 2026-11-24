@@ -1,7 +1,7 @@
 """Class to create devices from a Dynalite hub."""
 
 import asyncio
-from typing import Any, Callable, Dict, List, Optional, Set, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from .config import DynaliteConfig
 from .const import (
@@ -33,6 +33,7 @@ from .const import (
     CONF_ROOM_OFF,
     CONF_ROOM_ON,
     CONF_STOP_PRESET,
+    CONF_TEMPERATURE,
     CONF_TEMPLATE,
     CONF_TILT_TIME,
     CONF_TIME_COVER,
@@ -44,9 +45,13 @@ from .const import (
     EVENT_DISCONNECTED,
     EVENT_PACKET,
     EVENT_PRESET,
+    EVENT_TEMPERATURE,
     LOGGER,
     NOTIFICATION_PACKET,
     NOTIFICATION_PRESET,
+    TEMPERATURE_ACTIVE,
+    TEMPERATURE_AVERAGE_WINDOW,
+    TEMPERATURE_PASSIVE,
 )
 from .cover import DynaliteTimeCoverDevice, DynaliteTimeCoverWithTiltDevice
 from .dynalite import Dynalite
@@ -54,6 +59,7 @@ from .dynalitebase import DynaliteBaseDevice
 from .dynet import DynetPacket
 from .event import DynetEvent
 from .light import DynaliteChannelLightDevice
+from .sensor import DynaliteTemperatureSensorDevice
 from .switch import (
     DynaliteChannelSwitchDevice,
     DynaliteDualPresetSwitchDevice,
@@ -113,6 +119,11 @@ class DynaliteDevices:
         self._added_channels: Dict[int, Any] = {}
         self._added_room_switches: Dict[int, Any] = {}
         self._added_time_covers: Dict[int, Any] = {}
+        self._added_temperature_sensors: Dict[int, DynaliteTemperatureSensorDevice] = {}
+        # active temperature areas collecting replies: (replies, timer to average)
+        self._temperature_replies: Dict[
+            int, Tuple[List[float], asyncio.TimerHandle]
+        ] = {}
         self._waiting_devices: List[DynaliteBaseDevice] = []
         self._timer_active = False
         self._timer_callbacks: Set[Callable[[], None]] = set()
@@ -165,6 +176,8 @@ class DynaliteDevices:
         self.register_rooms()
         # register the time covers
         self.register_time_covers()
+        # register the temperature sensors
+        self.register_temperature_sensors()
         # callback for all devices
         if self._waiting_devices:
             self._new_device_func(self._waiting_devices)
@@ -227,6 +240,17 @@ class DynaliteDevices:
                     new_device.set_device(4, channel_device)
                 self.register_new_device(new_device)
 
+    def register_temperature_sensors(self) -> None:
+        """Register a temperature sensor for each area that has temperature enabled."""
+        for area, area_config in self._area.items():
+            if not area_config.get(CONF_TEMPERATURE, False):
+                continue
+            if area in self._added_temperature_sensors:
+                continue
+            new_device = DynaliteTemperatureSensorDevice(area, self, False)
+            self._added_temperature_sensors[area] = new_device
+            self.register_new_device(new_device)
+
     def register_new_device(self, device: DynaliteBaseDevice) -> None:
         """Register a new device and group all the ones prior to CONFIGURED event together."""
         # after initial configuration, every new device gets sent on its own. The initial ones are bunched together
@@ -236,12 +260,14 @@ class DynaliteDevices:
             else:  # send all the devices together when configured
                 self._waiting_devices.append(device)
 
-    def available(self, conf: str, area: int, item_num: Union[int, str]) -> bool:
+    def available(self, conf: str, area: int, item_num: Union[int, str, bool]) -> bool:
         """Return whether a device on the bridge is available."""
         if not self.connected:
             return False
         if conf in [CONF_CHANNEL, CONF_PRESET]:
             return bool(self._area.get(area, {}).get(conf, {}).get(item_num, False))
+        if conf == CONF_TEMPERATURE:
+            return CONF_TEMPERATURE in self._area.get(area, {})
         assert conf == CONF_TEMPLATE
         return self._area.get(area, {}).get(CONF_TEMPLATE, "") == item_num
 
@@ -287,6 +313,9 @@ class DynaliteDevices:
         elif event.event_type == EVENT_CHANNEL:
             LOGGER.debug("Received CHANNEL message")
             self.handle_channel_change(event)
+        elif event.event_type == EVENT_TEMPERATURE:
+            LOGGER.debug("Received TEMPERATURE message")
+            self.handle_temperature(event)
         else:
             assert event.event_type == EVENT_PACKET
             assert event.data
@@ -435,6 +464,40 @@ class DynaliteDevices:
                 channel_to_set.update_level(target_level, target_level)
                 self.update_device(channel_to_set)
 
+    def handle_temperature(self, event: DynetEvent) -> None:
+        """Update the temperature sensor of an area, if it has one."""
+        assert event.data
+        area = event.data[CONF_AREA]
+        temperature = event.data[CONF_TEMPERATURE]
+        mode = self._area.get(area, {}).get(CONF_TEMPERATURE)
+        if mode == TEMPERATURE_PASSIVE:
+            self._set_temperature(area, temperature)
+        elif mode == TEMPERATURE_ACTIVE:
+            # Every panel in the area answers a request: average the replies
+            # that arrive within a short window of the first one.
+            if area in self._temperature_replies:
+                self._temperature_replies[area][0].append(temperature)
+            else:
+                assert self._loop
+                handle = self._loop.call_later(
+                    TEMPERATURE_AVERAGE_WINDOW, self._average_temperature, area
+                )
+                self._temperature_replies[area] = ([temperature], handle)
+
+    def _average_temperature(self, area: int) -> None:
+        """Set an area's temperature to the average of the collected replies."""
+        replies, _ = self._temperature_replies.pop(area)
+        if self._resetting:
+            return
+        self._set_temperature(area, round(sum(replies) / len(replies), 2))
+
+    def _set_temperature(self, area: int, temperature: float) -> None:
+        """Update the temperature sensor of an area."""
+        device = self._added_temperature_sensors[area]
+        LOGGER.debug("Area %s temperature %s", area, temperature)
+        device.update_temperature(temperature)
+        self.update_device(device)
+
     def add_timer_listener(self, callback_func: Callable[[], None]) -> None:
         """Add a listener to the timer and start if needed."""
         self._timer_callbacks.add(callback_func)
@@ -477,6 +540,20 @@ class DynaliteDevices:
             else:
                 query_channel = self._default_query_channel
         self._dynalite.request_area_preset(area, query_channel)
+
+    def request_area_temperature(self, area: int) -> None:
+        """Send a request to an area to report its temperature.
+
+        Skipped while disconnected, so periodic requests don't pile up.
+        """
+        if not self.connected:
+            LOGGER.debug("Not connected, not asking area %s for temperature", area)
+            return
+        self._dynalite.request_area_temperature(area)
+
+    def get_temperature_mode(self, area: int) -> Optional[str]:
+        """Return the temperature mode of an area, or None if it has none."""
+        return self._area.get(area, {}).get(CONF_TEMPERATURE)
 
     def request_channel_level(self, area: int, channel: int) -> None:
         """Send a request to an area to report the preset."""
@@ -569,6 +646,9 @@ class DynaliteDevices:
     async def async_reset(self) -> None:
         """Reset the connections and timers."""
         self._resetting = True
+        for _, handle in self._temperature_replies.values():
+            handle.cancel()
+        self._temperature_replies = {}
         await self._dynalite.async_reset()
         while self._timer_active:
             await asyncio.sleep(0.1)

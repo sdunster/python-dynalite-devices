@@ -43,6 +43,9 @@ CONF_ROOM = "room"
 CONF_ROOM_OFF = "room_off"
 CONF_ROOM_ON = "room_on"
 CONF_STOP_PRESET = "stop"
+CONF_TEMPERATURE = "temperature"
+TEMPERATURE_ACTIVE = "active"
+TEMPERATURE_PASSIVE = "passive"
 CONF_TEMPLATE = "template"
 CONF_TILT_TIME = "tilt"
 CONF_TIME_COVER = "timecover"
@@ -82,6 +85,7 @@ EVENT_CONNECTED = "CONNECTED"
 EVENT_DISCONNECTED = "DISCONNECTED"
 EVENT_PRESET = "PRESET"
 EVENT_PACKET = "PACKET"
+EVENT_TEMPERATURE = "TEMPERATURE"
 
 NOTIFICATION_PACKET = "PACKET"
 NOTIFICATION_PRESET = "PRESET"
@@ -94,3 +98,8 @@ KEEPALIVE_COUNT = 3  # unanswered probes before the connection is dropped
 UNACKED_TIMEOUT = 60  # seconds sent data may go unacknowledged before that
 QUEUED_PACKET_TIMEOUT = 10  # seconds a queued packet may wait out a disconnect
 MESSAGE_DELAY = 0.2  # seconds between sending
+
+# user preference code (0x49 request / 0x4A reply) for the area temperature
+PREFERENCE_TEMPERATURE = 0x0C
+# seconds to collect replies after the first one before averaging them
+TEMPERATURE_AVERAGE_WINDOW = 2.0
