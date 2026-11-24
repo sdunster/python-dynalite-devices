@@ -2,8 +2,9 @@
 
 from typing import TYPE_CHECKING
 
-from .const import ATTR_BRIGHTNESS
+from .const import ATTR_BRIGHTNESS, CONF_LIGHT, CONF_TEMPLATE
 from .dynalitebase import DynaliteChannelBaseDevice
+from .presets import DynaliteAreaPresetsDevice
 
 if TYPE_CHECKING:  # pragma: no cover
     from .dynalite_devices import DynaliteDevices
@@ -79,3 +80,59 @@ class DynaliteChannelLightDevice(DynaliteChannelBaseDevice):
         if level < 0 or level > 255:
             raise ValueError
         self._level = level / 255
+
+
+class DynaliteAreaLightDevice(DynaliteAreaPresetsDevice):
+    """A Dynalite area as an on/off light, for the "light" template.
+
+    It's on whenever the area's selected preset is anything but its off
+    preset (room_off, 4 by default), so dimmer presets count as on. Turning
+    it on recalls the on preset (room_on, 1 by default); turning it off
+    recalls the off preset. It follows every preset of the area, including
+    ones recalled from a keypad that aren't configured.
+    """
+
+    @property
+    def available(self) -> bool:
+        """Return if device is available."""
+        return self._bridge.available(CONF_TEMPLATE, self._area, CONF_LIGHT)
+
+    @property
+    def name(self) -> str:
+        """Return the name of the device."""
+        return self._bridge.get_area_name(self._area)
+
+    @property
+    def category(self) -> str:
+        """Return the category of the entity: light, switch, cover or select."""
+        return "light"
+
+    @property
+    def unique_id(self) -> str:
+        """Return the ID of this light."""
+        return "dynalite_area_" + str(self._area) + "_room_light"
+
+    @property
+    def is_on(self) -> bool:
+        """Return true if a preset other than the off preset is selected."""
+        _, off_preset = self._bridge.get_room_presets(self._area)
+        return self._current is not None and self._current != off_preset
+
+    async def async_turn_on(self, **kwargs) -> None:
+        """Recall the area's on preset."""
+        # pylint: disable=unused-argument
+        on_preset, _ = self._bridge.get_room_presets(self._area)
+        await self.async_select_preset(on_preset)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        """Recall the area's off preset."""
+        # pylint: disable=unused-argument
+        _, off_preset = self._bridge.get_room_presets(self._area)
+        await self.async_select_preset(off_preset)
+
+    def init_level(self, level):
+        """Initialize to on or off, unless the selected preset is known."""
+        if self._current is not None:
+            return
+        on_preset, off_preset = self._bridge.get_room_presets(self._area)
+        super().init_level(on_preset if level else off_preset)

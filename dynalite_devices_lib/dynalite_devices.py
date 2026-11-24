@@ -24,10 +24,12 @@ from .const import (
     CONF_FADE,
     CONF_HIDDEN_ENTITY,
     CONF_LEVEL,
+    CONF_LIGHT,
     CONF_NAME,
     CONF_NONE,
     CONF_OPEN_PRESET,
     CONF_PRESET,
+    CONF_PRESET_SELECT,
     CONF_QUERY_CHANNEL,
     CONF_ROOM,
     CONF_ROOM_OFF,
@@ -59,7 +61,7 @@ from .dynalite import Dynalite
 from .dynalitebase import DynaliteBaseDevice
 from .dynet import DynetPacket
 from .event import DynetEvent
-from .light import DynaliteChannelLightDevice
+from .light import DynaliteAreaLightDevice, DynaliteChannelLightDevice
 from .select import DynaliteAreaPresetSelectDevice
 from .sensor import DynaliteTemperatureSensorDevice
 from .switch import (
@@ -127,6 +129,7 @@ class DynaliteDevices:
             int, Tuple[List[float], asyncio.TimerHandle]
         ] = {}
         self._added_preset_selects: Dict[int, DynaliteAreaPresetSelectDevice] = {}
+        self._added_area_lights: Dict[int, DynaliteAreaLightDevice] = {}
         self._waiting_devices: List[DynaliteBaseDevice] = []
         self._timer_active = False
         self._timer_callbacks: Set[Callable[[], None]] = set()
@@ -181,8 +184,8 @@ class DynaliteDevices:
         self.register_time_covers()
         # register the temperature sensors
         self.register_temperature_sensors()
-        # register the selects of all the presets in an area
-        self.register_preset_selects()
+        # register the selects and lights that follow all of an area's presets
+        self.register_area_presets_devices()
         # callback for all devices
         if self._waiting_devices:
             self._new_device_func(self._waiting_devices)
@@ -256,29 +259,62 @@ class DynaliteDevices:
             self._added_temperature_sensors[area] = new_device
             self.register_new_device(new_device)
 
-    def register_preset_selects(self) -> None:
-        """Register a select for each select-template area with presets.
+    def register_area_presets_devices(self) -> None:
+        """Register the devices that follow all the presets of an area.
 
-        Adds any preset that a select doesn't have yet to its options.
+        A select for each "select" area, and for each "light" area with
+        preset_select; a light for each "light" area. Adds any preset that
+        one of them doesn't have yet.
         """
         for area, area_config in self._area.items():
-            if area_config.get(CONF_TEMPLATE, "") != CONF_SELECT:
-                continue
             presets = self._added_presets.get(area, {})
             if not presets:
                 continue
-            select = self._added_preset_selects.get(area)
-            is_new = select is None
-            if select is None:
-                select = DynaliteAreaPresetSelectDevice(area, self, False)
-                self._added_preset_selects[area] = select
-            new_presets = [p for p in sorted(presets) if not select.has_preset(p)]
-            for preset in new_presets:
-                select.add_preset(preset, presets[preset])
-            if is_new:
-                self.register_new_device(select)
-            elif new_presets and self._configured:
-                self.update_device(select)
+            if self.has_preset_select(area):
+                self._register_area_presets_device(
+                    area,
+                    presets,
+                    self._added_preset_selects,
+                    DynaliteAreaPresetSelectDevice,
+                )
+            if area_config.get(CONF_TEMPLATE, "") == CONF_LIGHT:
+                self._register_area_presets_device(
+                    area, presets, self._added_area_lights, DynaliteAreaLightDevice
+                )
+
+    def _register_area_presets_device(
+        self,
+        area: int,
+        presets: Dict[int, DynalitePresetSwitchDevice],
+        added: Dict[int, Any],
+        device_class: Callable[..., Any],
+    ) -> None:
+        """Create an area's device if needed, and add any new presets to it."""
+        device = added.get(area)
+        is_new = device is None
+        if device is None:
+            device = device_class(area, self, False)
+            added[area] = device
+        new_presets = [p for p in sorted(presets) if not device.has_preset(p)]
+        for preset in new_presets:
+            device.add_preset(preset, presets[preset])
+        if is_new:
+            self.register_new_device(device)
+        elif new_presets and self._configured:
+            self.update_device(device)
+
+    def has_preset_select(self, area: int) -> bool:
+        """Return whether an area has a select of its presets."""
+        area_config = self._area.get(area, {})
+        template = area_config.get(CONF_TEMPLATE, "")
+        return template == CONF_SELECT or (
+            template == CONF_LIGHT and area_config.get(CONF_PRESET_SELECT, False)
+        )
+
+    def get_room_presets(self, area: int) -> Tuple[int, int]:
+        """Return the on and off presets of a light area."""
+        area_config = self._area[area]
+        return area_config[CONF_ROOM_ON], area_config[CONF_ROOM_OFF]
 
     def register_new_device(self, device: DynaliteBaseDevice) -> None:
         """Register a new device and group all the ones prior to CONFIGURED event together."""
@@ -297,6 +333,8 @@ class DynaliteDevices:
             return bool(self._area.get(area, {}).get(conf, {}).get(item_num, False))
         if conf == CONF_TEMPERATURE:
             return CONF_TEMPERATURE in self._area.get(area, {})
+        if conf == CONF_PRESET_SELECT:
+            return self.has_preset_select(area)
         assert conf == CONF_TEMPLATE
         return self._area.get(area, {}).get(CONF_TEMPLATE, "") == item_num
 
@@ -393,7 +431,7 @@ class DynaliteDevices:
             "Creating Dynalite preset area=%s preset=%s hidden=%s", area, preset, hidden
         )
         if self._configured:  # during configure, it registers them at the end
-            self.register_preset_selects()
+            self.register_area_presets_devices()
 
     def handle_preset_selection(self, event: DynetEvent) -> None:
         """Change the selected preset."""

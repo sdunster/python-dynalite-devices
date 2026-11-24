@@ -31,6 +31,7 @@ CONF_FADE = "fade"
 CONF_HIDDEN_ENTITY = "hidden"
 CONF_HOST = "host"
 CONF_LEVEL = "level"
+CONF_LIGHT = "light"
 CONF_NAME = "name"
 CONF_NO_DEFAULT = "nodefault"
 CONF_NONE = "none"
@@ -38,6 +39,7 @@ CONF_OPEN_PRESET = "open"
 CONF_POLL_TIMER = "polltimer"
 CONF_PORT = "port"
 CONF_PRESET = "preset"
+CONF_PRESET_SELECT = "preset_select"
 CONF_QUERY_CHANNEL = "query_channel"
 CONF_ROOM = "room"
 CONF_ROOM_OFF = "room_off"
@@ -64,6 +66,7 @@ DEFAULT_PORT = 12345
 DEFAULT_QUERY_CHANNEL = 1
 DEFAULT_TEMPLATES: Dict[str, Dict[str, Union[str, int]]] = {
     CONF_ROOM: {CONF_ROOM_ON: "1", CONF_ROOM_OFF: "4"},
+    CONF_LIGHT: {CONF_ROOM_ON: "1", CONF_ROOM_OFF: "4"},
     CONF_TRIGGER: {CONF_TRIGGER: "1"},
     CONF_HIDDEN_ENTITY: {},
     CONF_SELECT: {},
