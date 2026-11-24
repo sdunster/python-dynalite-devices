@@ -132,6 +132,11 @@ class Dynalite:
         packet = DynetPacket.request_channel_level_packet(area, channel)
         self.write(packet)
 
+    def request_area_temperature(self, area: int) -> None:
+        """Request the temperature of an area."""
+        packet = DynetPacket.request_area_temperature_packet(area)
+        self.write(packet)
+
     def request_area_preset(self, area: int, query_channel: int) -> None:
         """Request current preset of an area."""
         packet = DynetPacket.request_area_preset_packet(area, query_channel)

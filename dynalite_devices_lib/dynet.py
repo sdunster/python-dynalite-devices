@@ -11,6 +11,7 @@ Library to handle Dynet networks.
 import json
 from typing import List, Optional
 
+from .const import PREFERENCE_TEMPERATURE
 from .opcodes import OpcodeType, SyncType
 
 
@@ -183,4 +184,24 @@ class DynetPacket:
             area=area,
             command=OpcodeType.FADE_CHANNEL_AREA_TO_PRESET.value,
             data=[channel - 1, preset - 1, fade_time],
+        )
+
+    @staticmethod
+    def request_area_temperature_packet(area: int) -> "DynetPacket":
+        """Create a packet to request the temperature of an area."""
+        return DynetPacket(
+            area=area,
+            command=OpcodeType.REQUEST_AREA_TEMP.value,
+            data=[PREFERENCE_TEMPERATURE, 0, 0],
+        )
+
+    @staticmethod
+    def report_area_temperature_packet(area: int, temperature: float) -> "DynetPacket":
+        """Create a packet that reports the temperature of an area (whole degrees, hundredths)."""
+        assert 0.0 <= temperature < 256.0
+        hundredths = round(temperature * 100)
+        return DynetPacket(
+            area=area,
+            command=OpcodeType.REPORT_AREA_TEMP.value,
+            data=[PREFERENCE_TEMPERATURE, hundredths // 100, hundredths % 100],
         )
