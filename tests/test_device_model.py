@@ -109,3 +109,25 @@ async def test_panel_temperature(mock_gateway):
     assert (panel.device_code, panel.box, panel.name) == (0xFD, 5, "Hall panel")
     assert repr(panel) == "Panel(0xFD, 5)"
     assert device.parent is panel
+
+
+@pytest.mark.asyncio
+async def test_lighting_area(mock_gateway):
+    """Test that a light area names its light and select by what they are."""
+    devices = mock_gateway.configure_dyn_dev(
+        kids_room(template=dyn_const.CONF_LIGHT, preset_select=True), 2
+    )
+    assert names(devices) == {
+        "dynalite_area_12_room_light": ("Lighting", "Kids room"),
+        "dynalite_area_12_preset_select": ("Preset", "Kids room"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_select_area(mock_gateway):
+    """Test that the select of a select area stands for its area."""
+    preset = {"1": {dyn_const.CONF_NAME: "Bright"}}
+    [device] = mock_gateway.configure_dyn_dev(
+        kids_room(template=dyn_const.CONF_SELECT, nodefault=True, preset=preset)
+    )
+    assert names([device]) == {"dynalite_area_12_preset_select": (None, "Kids room")}

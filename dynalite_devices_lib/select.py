@@ -1,13 +1,15 @@
 """Support for a Dynalite area's presets as a single select."""
 
-from .const import CONF_SELECT, CONF_TEMPLATE
+from .const import CONF_PRESET_SELECT
 from .presets import DynaliteAreaPresetsDevice
 
 
 class DynaliteAreaPresetSelectDevice(DynaliteAreaPresetsDevice):
     """All the presets of one Dynalite area, as a Home Assistant Select.
 
-    Created for areas with the "select" template. The options are the names of the area's presets, in preset order. It
+    Created for areas with the "select" template, and for "light" areas with
+    preset_select. The options are the names of the area's presets, in
+    preset order. It
     follows the preset switches of the area: the current option is the
     preset that was last selected, or None if that isn't known.
     """
@@ -15,7 +17,7 @@ class DynaliteAreaPresetSelectDevice(DynaliteAreaPresetsDevice):
     @property
     def available(self) -> bool:
         """Return if device is available."""
-        return self._bridge.available(CONF_TEMPLATE, self._area, CONF_SELECT)
+        return self._bridge.available(CONF_PRESET_SELECT, self._area, True)
 
     @property
     def name(self) -> str:
@@ -24,8 +26,8 @@ class DynaliteAreaPresetSelectDevice(DynaliteAreaPresetsDevice):
 
     @property
     def item_name(self) -> str | None:
-        """Return no name, as the select stands for the whole area."""
-        return None
+        """Return no name in a "select" area, as the select stands for all of it."""
+        return "Preset" if self._bridge.is_light_area(self._area) else None
 
     @property
     def category(self) -> str:
