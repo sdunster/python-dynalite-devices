@@ -48,6 +48,8 @@ from .const import (
     DEFAULT_PRESETS,
     DEFAULT_QUERY_CHANNEL,
     DEFAULT_TEMPLATES,
+    TEMPERATURE_ACTIVE,
+    TEMPERATURE_PASSIVE,
 )
 
 PRESET_CONFS = {
@@ -222,6 +224,9 @@ class DynaliteConfig:
         for conf in [CONF_TEMPLATE, CONF_AREA_OVERRIDE]:
             if conf in area_config:
                 result[conf] = area_config[conf]
+        temperature_mode = area_config.get(CONF_TEMPERATURE)
+        if temperature_mode in [TEMPERATURE_PASSIVE, TEMPERATURE_ACTIVE]:
+            result[CONF_TEMPERATURE] = temperature_mode
         # User defined presets and channels first, then template presets, then defaults
         area_presets = {
             int(preset): DynaliteConfig.configure_preset(

@@ -48,6 +48,8 @@ CONF_STATE_TYPE = "state_type"
 CONF_STATE_VALUE = "state_value"
 CONF_STOP_PRESET = "stop"
 CONF_TEMPERATURE = "temperature"
+TEMPERATURE_ACTIVE = "active"
+TEMPERATURE_PASSIVE = "passive"
 CONF_TEMPLATE = "template"
 CONF_TILT_TIME = "tilt"
 CONF_TIME_COVER = "timecover"
@@ -90,6 +92,7 @@ EVENT_DISCONNECTED = "DISCONNECTED"
 EVENT_PRESET = "PRESET"
 EVENT_PACKET = "PACKET"
 EVENT_PHYSICAL_STATE = "PHYSICAL_STATE"
+EVENT_TEMPERATURE = "TEMPERATURE"
 
 NOTIFICATION_PACKET = "PACKET"
 NOTIFICATION_PRESET = "PRESET"
@@ -109,3 +112,7 @@ MESSAGE_DELAY = 0.2  # seconds between sending
 TEMPERATURE_POLL_PERIOD = 60  # seconds - each panel is asked at most this often
 TEMPERATURE_MIN_REQUEST_GAP = 3  # seconds - between any two temperature requests
 TEMPERATURE_MAX_MISSES = 3  # unanswered requests in a row before unavailable
+# user preference code (0x49 request / 0x4A reply) for the area temperature
+PREFERENCE_TEMPERATURE = 0x0C
+# seconds to collect replies after the first one before averaging them
+TEMPERATURE_AVERAGE_WINDOW = 2.0

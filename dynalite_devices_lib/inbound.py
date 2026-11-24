@@ -23,10 +23,13 @@ from .const import (
     CONF_PRESET,
     CONF_STATE_TYPE,
     CONF_STATE_VALUE,
+    CONF_TEMPERATURE,
     CONF_TRGT_LEVEL,
     EVENT_CHANNEL,
     EVENT_PHYSICAL_STATE,
     EVENT_PRESET,
+    EVENT_TEMPERATURE,
+    PREFERENCE_TEMPERATURE,
 )
 from .dynet import DynetPacket
 from .event import DynetEvent
@@ -199,3 +202,18 @@ class DynetInbound:
         if channel != 256:  # all channels in area
             data[CONF_CHANNEL] = channel
         return DynetEvent(event_type=EVENT_CHANNEL, data=data)
+
+    @staticmethod
+    def report_area_temp(packet: DynetPacket) -> DynetEvent | None:
+        """Report the temperature of an area (reply to a user preference request).
+
+        Panels send this when asked, and some also send it on their own when the
+        temperature changes. Other preference codes are ignored.
+        """
+        if packet.data[0] != PREFERENCE_TEMPERATURE or packet.data[2] > 99:
+            return None
+        temperature = packet.data[1] + packet.data[2] / 100
+        return DynetEvent(
+            event_type=EVENT_TEMPERATURE,
+            data={CONF_AREA: packet.area, CONF_TEMPERATURE: temperature},
+        )
