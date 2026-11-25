@@ -28,6 +28,7 @@ from .const import (
     CONF_POLL_TIMER,
     CONF_PORT,
     CONF_PRESET,
+    CONF_PRESET_SCENES,
     CONF_PRESET_SELECT,
     CONF_QUERY_CHANNEL,
     CONF_ROOM,
@@ -239,6 +240,8 @@ class DynaliteConfig:
             }
         if template == CONF_LIGHT and area_config.get(CONF_PRESET_SELECT, False):
             result[CONF_PRESET_SELECT] = True
+        if template == CONF_LIGHT:
+            result[CONF_PRESET_SCENES] = bool(area_config.get(CONF_PRESET_SCENES, True))
         result[CONF_PRESET] = area_presets
         result[CONF_CHANNEL] = area_channels
         return result
