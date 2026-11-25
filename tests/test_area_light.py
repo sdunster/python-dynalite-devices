@@ -48,7 +48,12 @@ async def recall(mock_gateway, preset):
 async def test_light_area(mock_gateway):
     """Test an area light: on unless the off preset is selected."""
     [light] = mock_gateway.configure_dyn_dev(
-        light_area(**{dyn_const.CONF_PRESET: {"2": {dyn_const.CONF_NAME: "Medium"}}})
+        light_area(
+            **{
+                dyn_const.CONF_PRESET: {"2": {dyn_const.CONF_NAME: "Medium"}},
+                dyn_const.CONF_PRESET_SCENES: False,
+            }
+        )
     )
     assert await mock_gateway.async_setup_dyn_dev()
     await mock_gateway.check_single_update(None)
@@ -84,7 +89,13 @@ async def test_light_area(mock_gateway):
 async def test_light_area_on_off_presets(mock_gateway):
     """Test an area light uses the area's room_on and room_off presets."""
     [light] = mock_gateway.configure_dyn_dev(
-        light_area(**{dyn_const.CONF_ROOM_ON: "2", dyn_const.CONF_ROOM_OFF: "5"})
+        light_area(
+            **{
+                dyn_const.CONF_ROOM_ON: "2",
+                dyn_const.CONF_ROOM_OFF: "5",
+                dyn_const.CONF_NO_DEFAULT: True,
+            }
+        )
     )
     assert await mock_gateway.async_setup_dyn_dev()
     await mock_gateway.check_single_update(None)
@@ -111,6 +122,7 @@ async def test_light_area_with_preset_select(mock_gateway):
             light_area(
                 **{
                     dyn_const.CONF_PRESET_SELECT: True,
+                    dyn_const.CONF_PRESET_SCENES: False,
                     dyn_const.CONF_PRESET: {"3": {dyn_const.CONF_NAME: "Dim"}},
                 }
             ),
@@ -190,3 +202,75 @@ async def test_room_area_is_not_a_light(mock_gateway):
     )
     assert [device.category for device in devices] == ["switch"]
     assert devices[0].unique_id == "dynalite_area_1_room_switch"
+
+
+@pytest.mark.asyncio
+async def test_light_area_scenes(mock_gateway):
+    """Test the scenes of a lighting area's named presets (on by default)."""
+    devices = mock_gateway.configure_dyn_dev(
+        light_area(
+            **{
+                dyn_const.CONF_PRESET: {
+                    "2": {dyn_const.CONF_NAME: "Medium"},
+                    "3": {dyn_const.CONF_NAME: "Dim"},
+                    "5": {},  # no name of its own: no scene
+                }
+            }
+        ),
+        3,
+    )
+    assert await mock_gateway.async_setup_dyn_dev()
+    await mock_gateway.check_single_update(None)
+    scenes = sorted(
+        (device for device in devices if device.category == "scene"),
+        key=lambda device: device.preset,
+    )
+    # not the on (1, "On") and off (4, "Off") presets: the light does those
+    assert [scene.preset for scene in scenes] == [2, 3]
+    medium, dim = scenes
+    assert medium.name == "Kids room Medium"
+    assert medium.unique_id == "dynalite_area_1_preset_2_scene"
+    assert medium.available
+    await dim.async_activate()
+    await mock_gateway.check_single_write(
+        DynetPacket.select_area_preset_packet(1, 3, 0)
+    )
+    await settle(mock_gateway)
+    [light] = [device for device in devices if device.category == "light"]
+    assert light.is_on
+    dim.init_level(1)  # nothing to restore
+    # renaming a preset away, or turning scenes off, makes it unavailable
+    mock_gateway.configure_dyn_dev(
+        light_area(**{dyn_const.CONF_PRESET: {"2": {dyn_const.CONF_NAME: "Medium"}}}),
+        0,
+    )
+    assert medium.available
+    assert not dim.available
+    mock_gateway.configure_dyn_dev(
+        light_area(
+            **{
+                dyn_const.CONF_PRESET: {"2": {dyn_const.CONF_NAME: "Medium"}},
+                dyn_const.CONF_PRESET_SCENES: False,
+            }
+        ),
+        0,
+    )
+    assert not medium.available
+
+
+@pytest.mark.asyncio
+async def test_no_scenes_outside_lighting(mock_gateway):
+    """Test only lighting areas get scenes."""
+    devices = mock_gateway.configure_dyn_dev(
+        {
+            dyn_const.CONF_ACTIVE: False,
+            dyn_const.CONF_AREA: {
+                "1": {
+                    dyn_const.CONF_TEMPLATE: dyn_const.CONF_SELECT,
+                    dyn_const.CONF_PRESET_SCENES: True,
+                    dyn_const.CONF_PRESET: {"2": {dyn_const.CONF_NAME: "Open"}},
+                }
+            },
+        }
+    )
+    assert [device.category for device in devices] == ["select"]
