@@ -32,6 +32,7 @@ from .const import (
     CONF_NONE,
     CONF_OPEN_PRESET,
     CONF_PRESET,
+    CONF_PRESET_SCENES,
     CONF_PRESET_SELECT,
     CONF_QUERY_CHANNEL,
     CONF_ROOM,
@@ -69,6 +70,7 @@ from .dynet import DynetPacket
 from .event import DynetEvent
 from .light import DynaliteAreaLightDevice, DynaliteChannelLightDevice
 from .network import Area, Panel
+from .scene import DynalitePresetSceneDevice
 from .select import DynaliteAreaPresetSelectDevice
 from .sensor import DynaliteTemperatureSensorDevice
 from .switch import (
@@ -146,6 +148,7 @@ class DynaliteDevices:
         ] = {}
         self._added_preset_selects: dict[int, DynaliteAreaPresetSelectDevice] = {}
         self._added_area_lights: dict[int, DynaliteAreaLightDevice] = {}
+        self._added_preset_scenes: dict[tuple[int, int], DynalitePresetSceneDevice] = {}
         self._timer_active = False
         self._timer_callbacks: set[Callable[[], None]] = set()
         self._area: dict[int, Any] = {}
@@ -429,6 +432,15 @@ class DynaliteDevices:
                 self._register_area_presets_device(
                     area, presets, self._added_area_lights, DynaliteAreaLightDevice
                 )
+            for preset in sorted(presets):
+                if (area, preset) in self._added_preset_scenes:
+                    continue
+                if self.has_preset_scene(area, preset):
+                    scene = DynalitePresetSceneDevice(
+                        area, preset, presets[preset], self
+                    )
+                    self._added_preset_scenes[(area, preset)] = scene
+                    self.register_new_device(scene)
 
     def _register_area_presets_device(
         self,
@@ -463,6 +475,20 @@ class DynaliteDevices:
         """Return whether an area has the "light" template."""
         return self._area.get(area, {}).get(CONF_TEMPLATE) == CONF_LIGHT
 
+    def has_preset_scene(self, area: int, preset: int) -> bool:
+        """Return whether a preset of an area is a scene.
+
+        Only in "light" areas with preset_scenes (the default), and only for
+        presets with a name of their own other than the on and off presets.
+        """
+        area_config = self._area.get(area, {})
+        if not self.is_light_area(area) or not area_config.get(CONF_PRESET_SCENES):
+            return False
+        if preset in (area_config[CONF_ROOM_ON], area_config[CONF_ROOM_OFF]):
+            return False
+        name = area_config.get(CONF_PRESET, {}).get(preset, {}).get(CONF_NAME)
+        return name is not None and name != f"Preset {preset}"
+
     def get_room_presets(self, area: int) -> tuple[int, int]:
         """Return the on and off presets of a light area."""
         area_config = self._area[area]
@@ -487,6 +513,9 @@ class DynaliteDevices:
             return CONF_TEMPERATURE in self._area.get(area, {})
         if conf == CONF_PRESET_SELECT:
             return self.has_preset_select(area)
+        if conf == CONF_PRESET_SCENES:
+            assert isinstance(item_num, int)
+            return self.has_preset_scene(area, item_num)
         assert conf == CONF_TEMPLATE
         return self._area.get(area, {}).get(CONF_TEMPLATE, "") == item_num
 
